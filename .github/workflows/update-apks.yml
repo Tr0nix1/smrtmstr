@@ -54,6 +54,8 @@ jobs:
 
           gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
 
+          gh release download --repo vibe2code/zalipay_apk --pattern "*universal*.apk" --dir apks --clobber || true
+
           SEENA_BASE="https://seena.su"
           SEENA_PATH="/updates/"
           SEENA_DIR="${SEENA_BASE}${SEENA_PATH}"
@@ -87,7 +89,7 @@ jobs:
               fi
               if [ -n "$prefix" ] && [ ${#prefix} -ge 4 ]; then
                 for old in $EXISTING; do
-                  if [[ "$old" == "$prefix"* ]] && [[ "$old" != "$base" ]]; then
+                  if [[ "${old,,}" == "${prefix,,}"* ]] && [[ "$old" != "$base" ]]; then
                     gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
                   fi
                 done
