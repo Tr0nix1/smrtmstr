@@ -12,57 +12,67 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - name: Скачивание и обновление актуальных APK в релизе v.1.0
+      - name: Скачивание и обновление актуальных universal APK в релизе v.1.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p apks
 
-          # 1. ByeByeDPI (GitHub -> ByeByeDPI.apk)
+          # 1. ByeByeDPI (GitHub -> ByeByeDPI.apk, universal)
           gh release download --repo romanvht/ByeByeDPI --pattern "*universal-release.apk" --dir apks --clobber || true
           FILE_DPI=$(ls apks/ByeByeDPI*universal-release.apk 2>/dev/null | head -n 1)
           [ -n "$FILE_DPI" ] && mv "$FILE_DPI" apks/ByeByeDPI.apk
 
-          # 2. SmartTube (GitHub -> smarttube_stable.apk)
-          gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
+          # 2. SmartTube (GitHub -> smarttube_stable.apk, приоритет universal, резерв armeabi-v7a)
+          gh release download --repo yuliskov/SmartTube --pattern "*stable*universal*.apk" --dir apks --clobber || true
           FILE_ST=$(ls apks/*SmartTube*.apk apks/*smarttube*.apk 2>/dev/null | head -n 1)
+          if [ -z "$FILE_ST" ]; then
+            gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
+            FILE_ST=$(ls apks/*SmartTube*.apk apks/*smarttube*.apk 2>/dev/null | head -n 1)
+          fi
           [ -n "$FILE_ST" ] && mv "$FILE_ST" apks/smarttube_stable.apk
 
-          # 3. TorrServe (GitHub -> TorrServe_MatriX.apk)
+          # 3. TorrServe (GitHub -> TorrServe_MatriX.apk, universal client)
           gh release download --repo YouROK/TorrServe --pattern "*.apk" --dir apks --clobber || true
           FILE_TS=$(ls apks/TorrServe*.apk 2>/dev/null | head -n 1)
           [ -n "$FILE_TS" ] && mv "$FILE_TS" apks/TorrServe_MatriX.apk
 
-          # 4. BYLAMPA-ATV (GitHub -> YLAMPA.apk)
-          gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*.apk" --dir apks --clobber || true
+          # 4. BYLAMPA-ATV (GitHub -> YLAMPA.apk, universal)
+          gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*universal*.apk" --dir apks --clobber || true
           FILE_LM=$(ls apks/*.apk 2>/dev/null | grep -viE "ByeByeDPI|smarttube|TorrServe" | head -n 1)
+          if [ -z "$FILE_LM" ]; then
+            gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*.apk" --dir apks --clobber || true
+            FILE_LM=$(ls apks/*.apk 2>/dev/null | grep -viE "ByeByeDPI|smarttube|TorrServe" | head -n 1)
+          fi
           [ -n "$FILE_LM" ] && mv "$FILE_LM" apks/YLAMPA.apk
 
-          # 5. FreeZona RU (GitHub julay123/mobi.zona -> FreeZona.apk)
+          # 5. FreeZona RU (GitHub julay123/mobi.zona -> FreeZona.apk, universal RU)
           gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
           FILE_FZ=$(ls apks/FreeZona*RU_ultra_aligned.apk 2>/dev/null | head -n 1)
           [ -n "$FILE_FZ" ] && mv "$FILE_FZ" apks/FreeZona.apk
 
-          # 6. Seena & Zalipay (tvbox.one без капчи -> Seena.apk и zalipay.apk)
+          # 6. Seena, Lift, Zalipay & Vimu (приоритет universal, далее armeabi-v7a / arm64-v8a)
           python3 - << 'EOF'
           import re
+          import urllib.parse
           import urllib.request
 
           HEADERS = {
               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-              "Referer": "https://www.tvbox.one/"
           }
 
           SOURCES = [
-              ("https://www.tvbox.one/apps/seena.html", "apks/Seena.apk", ["armeabi-v7a", "arm64-v8a", ".apk"]),
-              ("https://www.tvbox.one/apps/zalipay.html", "apks/zalipay.apk", [".apk"]),
+              ("https://seena.su/", "apks/Seena.apk", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
+              ("https://liftapp.ink/", "apks/Lift.apk", ["universal", "armeabi-v7a", ".apk"]),
+              ("https://www.tvbox.one/apps/zalipay.html", "apks/zalipay.apk", ["universal", "armeabi-v7a", ".apk"]),
+              ("https://www.tvbox.one/apps/vimu-media-player-for-tv.html", "apks/Vimu.apk", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
           ]
 
           for page_url, out_file, prefs in SOURCES:
               try:
-                  req = urllib.request.Request(page_url, headers=HEADERS)
+                  req = urllib.request.Request(page_url, headers={**HEADERS, "Referer": page_url})
                   html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
-                  links = re.findall(r'href=["\'](https?://[^"\']+\.apk|/[^"\']+\.apk)["\']', html, re.IGNORECASE)
+                  links = re.findall(r'href=["\']([^"\']+\.apk(?:\?[^"\']*)?)["\']', html, re.IGNORECASE)
                   if not links:
                       print(f"[!] APK не найдены на {page_url}")
                       continue
@@ -74,9 +84,7 @@ jobs:
                               break
                       if chosen:
                           break
-                  chosen = chosen or links[0]
-                  if chosen.startswith("/"):
-                      chosen = "https://www.tvbox.one" + chosen
+                  chosen = urllib.parse.urljoin(page_url, chosen or links[0])
                   print(f"Downloading {out_file} from {chosen}")
                   apk_req = urllib.request.Request(chosen, headers={**HEADERS, "Referer": page_url})
                   data = urllib.request.urlopen(apk_req, timeout=60).read()
