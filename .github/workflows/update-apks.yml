@@ -29,11 +29,22 @@ jobs:
             gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
           fi
 
-          # 3. TorrServe MatriX (последний тег MatriX с оригинальным именем и версией)
+          # 3. TorrServe MatriX (последний тег MatriX, берём любой .apk внутри этого релиза)
           MATRIX_TAG=$(gh api repos/YouROK/TorrServe/releases --jq '[.[] | select(.tag_name | test("MatriX"; "i"))][0].tag_name' 2>/dev/null || true)
           if [ -n "$MATRIX_TAG" ] && [ "$MATRIX_TAG" != "null" ]; then
             echo "Downloading TorrServe MatriX tag: $MATRIX_TAG"
-            gh release download "$MATRIX_TAG" --repo YouROK/TorrServe --pattern "*MatriX*.apk" --dir apks --clobber || true
+            mkdir -p temp_ts
+            gh release download "$MATRIX_TAG" --repo YouROK/TorrServe --pattern "*.apk" --dir temp_ts --clobber || true
+            FILE_TS=$(ls temp_ts/*.apk 2>/dev/null | head -n 1)
+            if [ -n "$FILE_TS" ]; then
+              BASE_TS=$(basename "$FILE_TS")
+              if [[ "$BASE_TS" != *MatriX* ]]; then
+                mv "$FILE_TS" "apks/TorrServe_${MATRIX_TAG}.apk"
+              else
+                mv "$FILE_TS" "apks/${BASE_TS}"
+              fi
+            fi
+            rm -rf temp_ts
           fi
 
           # 4. BYLAMPA-ATV (всегда сохраняется с постоянным именем YLAMPA.apk)
@@ -77,13 +88,14 @@ jobs:
               nums = [int(x) for x in re.findall(r'\d+', name)]
               return tuple(nums) if nums else (0,)
 
-          # 7.1 Seena: сканируем https://seena.su или используем прямую ссылку Seena-1.10.0.apk
+          # 7.1 Seena: сканируем seena.su/updates/ или используем прямую ссылку на Seena-1.10.0.apk
+          seena_host = "https://seena.su"
+          seena_dir = seena_host + "/updates/"
           seena_saved = False
           try:
-              seena_dir = "https://seena.su"
-              req = urllib.request.Request(seena_dir, headers={**HEADERS, "Referer": "https://seena.su"})
+              req = urllib.request.Request(seena_dir, headers={**HEADERS, "Referer": seena_host + "/"})
               html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
-              links = re.findall(r'href=["\']([^"\']+\.apk(?:\?[^"\']*)?)["\']', html, re.IGNORECASE)
+              links = re.findall(r'href=["']([^"']+\.apk(?:\?[^"']*)?)["']', html, re.IGNORECASE)
               if links:
                   general = [l for l in links if not re.search(r'(arm64|armeabi|x86)', l, re.IGNORECASE)]
                   pool = general if general else links
@@ -102,8 +114,8 @@ jobs:
 
           if not seena_saved:
               try:
-                  fallback_url = "https://seena.su"
-                  apk_req = urllib.request.Request(fallback_url, headers={**HEADERS, "Referer": "https://seena.su"})
+                  fallback_url = seena_dir + "Seena-1.10.0.apk"
+                  apk_req = urllib.request.Request(fallback_url, headers={**HEADERS, "Referer": seena_host + "/"})
                   data = urllib.request.urlopen(apk_req, timeout=60).read()
                   if len(data) > 500_000 and data[:2] == b"PK":
                       with open(os.path.join("apks", "Seena-1.10.0.apk"), "wb") as f:
@@ -113,17 +125,18 @@ jobs:
                   print(f"[Error] Seena fallback: {e}")
 
           # 7.2 Lift, Zalipay & Vimu с tvbox.one
+          tvbox_base = "https://www.tvbox.one/apps/"
           SOURCES = [
-              ("https://tvbox.one", ["universal", "armeabi-v7a", ".apk"]),
-              ("https://tvbox.one", ["universal", "armeabi-v7a", ".apk"]),
-              ("https://tvbox.one", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
+              (tvbox_base + "lift.html", ["universal", "armeabi-v7a", ".apk"]),
+              (tvbox_base + "zalipay.html", ["universal", "armeabi-v7a", ".apk"]),
+              (tvbox_base + "vimu-media-player-for-tv.html", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
           ]
 
           for page_url, prefs in SOURCES:
               try:
                   req = urllib.request.Request(page_url, headers={**HEADERS, "Referer": page_url})
                   html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
-                  links = re.findall(r'href=["\']([^"\']+\.apk(?:\?[^"\']*)?)["\']', html, re.IGNORECASE)
+                  links = re.findall(r'href=["']([^"']+\.apk(?:\?[^"']*)?)["']', html, re.IGNORECASE)
                   if not links:
                       print(f"[!] APK не найдены на {page_url}")
                       continue
@@ -143,14 +156,15 @@ jobs:
                       cd = resp.headers.get("Content-Disposition", "")
 
                   orig_name = ""
-                  m_cd = re.search(r'filename\*?=(?:UTF-8\'\')?["\']?([^"\';\r\n]+)', cd, re.IGNORECASE)
+                  m_cd = re.search(r'filename\*?=(?:UTF-8'')?["']?([^"';
+]+)', cd, re.IGNORECASE)
                   if m_cd:
                       orig_name = urllib.parse.unquote(m_cd.group(1).strip())
                   if not orig_name or not orig_name.lower().endswith(".apk"):
                       path_name = os.path.basename(urllib.parse.urlparse(final_url).path)
                       orig_name = urllib.parse.unquote(path_name)
 
-                  orig_name = re.sub(r'[\\/:*?"<>|]', "_", orig_name)
+                  orig_name = re.sub(r'[\/:*?"<>|]', "_", orig_name)
                   if not orig_name.lower().endswith(".apk"):
                       orig_name += ".apk"
 
