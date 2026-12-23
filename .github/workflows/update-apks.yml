@@ -43,7 +43,17 @@ jobs:
           # 5. FreeZona RU (оригинальное имя и версия)
           gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
 
-          # 6. Seena, Lift, Zalipay & Vimu (сохраняем оригинальные имена файлов с сервера)
+          # 6. Kinotrek-TV (ТВ-версия без _mobile с добавлением префикса Kinotrek-TV_)
+          mkdir -p temp_kt
+          gh release download --repo dncdante911/Kinotrek-TV --pattern "*.apk" --dir temp_kt --clobber || true
+          FILE_KT=$(ls temp_kt/*.apk 2>/dev/null | grep -vi "mobile" | head -n 1)
+          if [ -n "$FILE_KT" ]; then
+            BASE_KT=$(basename "$FILE_KT")
+            mv "$FILE_KT" "apks/Kinotrek-TV_${BASE_KT}"
+          fi
+          rm -rf temp_kt
+
+          # 7. Seena (seena.su/updates/), Lift, Zalipay & Vimu (tvbox.one) — с оригинальными именами и версиями
           python3 - << 'EOF'
           import os
           import re
@@ -54,9 +64,38 @@ jobs:
               "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
           }
 
+          def parse_ver(name):
+              nums = [int(x) for x in re.findall(r'\d+', name)]
+              return tuple(nums) if nums else (0,)
+
+          # 7.1 Seena: проверяем каталог https://seena.su/updates/ и берём самую свежую версию
+          try:
+              seena_dir = "https://seena.su/updates/"
+              req = urllib.request.Request(seena_dir, headers={**HEADERS, "Referer": "https://seena.su/"})
+              html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
+              links = re.findall(r'href=["\']([^"\']+\.apk(?:\?[^"\']*)?)["\']', html, re.IGNORECASE)
+              if links:
+                  # Фильтруем universal / общие APK (исключая отдельные x86/arm64, если есть общий Seena-X.X.X.apk)
+                  general = [l for l in links if not re.search(r'(arm64|armeabi|x86)', l, re.IGNORECASE)]
+                  pool = general if general else links
+                  best = max(pool, key=lambda l: parse_ver(os.path.basename(l)))
+                  chosen = urllib.parse.urljoin(seena_dir, best)
+                  print(f"Downloading Seena from {chosen}")
+                  apk_req = urllib.request.Request(chosen, headers={**HEADERS, "Referer": seena_dir})
+                  data = urllib.request.urlopen(apk_req, timeout=60).read()
+                  orig_name = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(chosen).path))
+                  if len(data) > 500_000 and data[:2] == b"PK":
+                      with open(os.path.join("apks", orig_name), "wb") as f:
+                          f.write(data)
+                      print(f"[OK] Saved apks/{orig_name} ({len(data) // 1024} KB)")
+              else:
+                  print("[!] APK не найдены в https://seena.su/updates/")
+          except Exception as e:
+              print(f"[Error] Seena: {e}")
+
+          # 7.2 Lift, Zalipay & Vimu с tvbox.one
           SOURCES = [
-              ("https://seena.su/", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
-              ("https://liftapp.ink/", ["universal", "armeabi-v7a", ".apk"]),
+              ("https://www.tvbox.one/apps/lift.html", ["universal", "armeabi-v7a", ".apk"]),
               ("https://www.tvbox.one/apps/zalipay.html", ["universal", "armeabi-v7a", ".apk"]),
               ("https://www.tvbox.one/apps/vimu-media-player-for-tv.html", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
           ]
@@ -85,7 +124,6 @@ jobs:
                       final_url = resp.geturl()
                       cd = resp.headers.get("Content-Disposition", "")
 
-                  # Извлекаем оригинальное имя файла с версией из заголовков или конечного URL
                   orig_name = ""
                   m_cd = re.search(r'filename\*?=(?:UTF-8\'\')?["\']?([^"\';\r\n]+)', cd, re.IGNORECASE)
                   if m_cd:
