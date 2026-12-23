@@ -83,10 +83,30 @@ jobs:
             rm -f "apks/$SEENA_NAME"
           fi
 
-          TVBOX_BASE="https://www.tvbox.one"
-          for SLUG in "/apps/lift.html" "/apps/zalipay.html" "/apps/vimu-media-player-for-tv.html"; do
+          LIFT_BASE="https://liftapp.ink"
+          LIFT_HTML=$(curl -sL -A "Mozilla/5.0" "$LIFT_BASE/" || true)
+          LIFT_VER=$(echo "$LIFT_HTML" | grep -oiE '0\.[0-9]+\.[0-9]+' | head -n 1 || true)
+          LIFT_LINK=$(echo "$LIFT_HTML" | grep -oiE 'href="[^"]+\.apk[^"]*"' | sed -E 's/^href="|"$//g' | head -n 1 || true)
+          if [ -n "$LIFT_LINK" ]; then
+            if [[ "$LIFT_LINK" != http* ]]; then
+              [[ "$LIFT_LINK" != /* ]] && LIFT_LINK="/${LIFT_LINK}"
+              LIFT_LINK="${LIFT_BASE}${LIFT_LINK}"
+            fi
+            LIFT_NAME=$(basename "$LIFT_LINK" | cut -d'?' -f1)
+            if [[ "$LIFT_NAME" == "app.apk" ]] && [ -n "$LIFT_VER" ]; then
+              LIFT_NAME="Lift_${LIFT_VER}.apk"
+            fi
+            curl -fL -A "Mozilla/5.0" -e "$LIFT_BASE/" "$LIFT_LINK" -o "apks/$LIFT_NAME" || true
+            if [ -f "apks/$LIFT_NAME" ] && [ $(stat -c%s "apks/$LIFT_NAME") -lt 500000 ]; then
+              rm -f "apks/$LIFT_NAME"
+            fi
+          fi
+
+          TVBOX_BASE="https://tvbox.one"
+          for SLUG in "/apps/zalipay.html" "/apps/vimu-media-player-for-tv.html"; do
             PAGE="${TVBOX_BASE}${SLUG}"
-            LINKS=$(curl -sL -A "Mozilla/5.0" "$PAGE" | grep -oiE 'href="[^"]+\.apk[^"]*"' | sed -E 's/^href="|"$//g' || true)
+            HTML_TB=$(curl -sL -A "Mozilla/5.0" "$PAGE" || true)
+            LINKS=$(echo "$HTML_TB" | grep -oiE 'href="[^"]+(\.apk|/download/[^"]*|getfile[^"]*)"' | sed -E 's/^href="|"$//g' || true)
             CHOSEN=$(echo "$LINKS" | grep -i "universal" | head -n 1 || true)
             if [ -z "$CHOSEN" ]; then
               CHOSEN=$(echo "$LINKS" | grep -i "armeabi-v7a" | head -n 1 || true)
@@ -99,11 +119,16 @@ jobs:
                 [[ "$CHOSEN" != /* ]] && CHOSEN="/${CHOSEN}"
                 CHOSEN="${TVBOX_BASE}${CHOSEN}"
               fi
-              FNAME=$(basename "$CHOSEN" | cut -d'?' -f1)
-              curl -fL -A "Mozilla/5.0" "$CHOSEN" -o "apks/$FNAME" || true
-              if [ -f "apks/$FNAME" ] && [ $(stat -c%s "apks/$FNAME") -lt 500000 ]; then
-                rm -f "apks/$FNAME"
+              mkdir -p temp_tb
+              (cd temp_tb && curl -fLJO -A "Mozilla/5.0" -e "$PAGE" "$CHOSEN") || true
+              DL_FILE=$(ls temp_tb/* 2>/dev/null | head -n 1)
+              if [ -n "$DL_FILE" ]; then
+                FNAME=$(basename "$DL_FILE")
+                if [ $(stat -c%s "$DL_FILE") -gt 500000 ]; then
+                  mv "$DL_FILE" "apks/$FNAME"
+                fi
               fi
+              rm -rf temp_tb
             fi
           done
 
