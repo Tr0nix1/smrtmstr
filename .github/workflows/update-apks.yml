@@ -54,15 +54,6 @@ jobs:
 
           gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
 
-          mkdir -p temp_kt
-          gh release download --repo dncdante911/Kinotrek-TV --pattern "*.apk" --dir temp_kt --clobber || true
-          FILE_KT=$(ls temp_kt/*.apk 2>/dev/null | grep -vi "mobile" | head -n 1)
-          if [ -n "$FILE_KT" ]; then
-            BASE_KT=$(basename "$FILE_KT")
-            mv "$FILE_KT" "apks/Kinotrek-TV_${BASE_KT}"
-          fi
-          rm -rf temp_kt
-
           SEENA_BASE="https://seena.su"
           SEENA_PATH="/updates/"
           SEENA_DIR="${SEENA_BASE}${SEENA_PATH}"
@@ -82,59 +73,6 @@ jobs:
           if [ -f "apks/$SEENA_NAME" ] && [ $(stat -c%s "apks/$SEENA_NAME") -lt 500000 ]; then
             rm -f "apks/$SEENA_NAME"
           fi
-
-          LIFT_BASE="https://liftapp.ink"
-          LIFT_DOM=$(google-chrome --headless --no-sandbox --disable-gpu --dump-dom "$LIFT_BASE/" 2>/dev/null || curl -sL -A "Mozilla/5.0" "$LIFT_BASE/")
-          LIFT_VER=$(echo "$LIFT_DOM" | grep -oiE '0\.[0-9]+\.[0-9]+' | head -n 1 || true)
-          LIFT_LINK=$(echo "$LIFT_DOM" | grep -oiE '(href|src)="[^"]+\.apk[^"]*"' | sed -E 's/^(href|src)="|"$//g' | head -n 1 || true)
-          echo "LIFT_LINK=$LIFT_LINK"
-          if [ -n "$LIFT_LINK" ]; then
-            if [[ "$LIFT_LINK" != http* ]]; then
-              [[ "$LIFT_LINK" != /* ]] && LIFT_LINK="/${LIFT_LINK}"
-              LIFT_LINK="${LIFT_BASE}${LIFT_LINK}"
-            fi
-            LIFT_NAME=$(basename "$LIFT_LINK" | cut -d'?' -f1)
-            if [[ "$LIFT_NAME" == "app.apk" ]] && [ -n "$LIFT_VER" ]; then
-              LIFT_NAME="Lift_${LIFT_VER}.apk"
-            fi
-            curl -fL -A "Mozilla/5.0" -e "$LIFT_BASE/" "$LIFT_LINK" -o "apks/$LIFT_NAME" || true
-            if [ -f "apks/$LIFT_NAME" ] && [ $(stat -c%s "apks/$LIFT_NAME") -lt 500000 ]; then
-              rm -f "apks/$LIFT_NAME"
-            fi
-          fi
-
-          TVBOX_BASE="https://tvbox.one"
-          for SLUG in "/apps/zalipay.html" "/apps/vimu-media-player-for-tv.html"; do
-            PAGE="${TVBOX_BASE}${SLUG}"
-            DOM_TB=$(google-chrome --headless --no-sandbox --disable-gpu --dump-dom "$PAGE" 2>/dev/null || curl -sL -A "Mozilla/5.0" "$PAGE")
-            LINKS=$(echo "$DOM_TB" | grep -oiE 'href="[^"]+(\.apk|/download/[^"]*|getfile[^"]*)"' | sed -E 's/^href="|"$//g' || true)
-            echo "LINKS for $SLUG: $LINKS"
-            CHOSEN=$(echo "$LINKS" | grep -i "universal" | head -n 1 || true)
-            if [ -z "$CHOSEN" ]; then
-              CHOSEN=$(echo "$LINKS" | grep -i "armeabi-v7a" | head -n 1 || true)
-            fi
-            if [ -z "$CHOSEN" ]; then
-              CHOSEN=$(echo "$LINKS" | head -n 1 || true)
-            fi
-            if [ -n "$CHOSEN" ]; then
-              if [[ "$CHOSEN" != http* ]]; then
-                [[ "$CHOSEN" != /* ]] && CHOSEN="/${CHOSEN}"
-                CHOSEN="${TVBOX_BASE}${CHOSEN}"
-              fi
-              mkdir -p temp_tb
-              (cd temp_tb && curl -fLJO -A "Mozilla/5.0" -e "$PAGE" "$CHOSEN") || true
-              DL_FILE=$(ls temp_tb/* 2>/dev/null | head -n 1)
-              if [ -n "$DL_FILE" ]; then
-                FNAME=$(basename "$DL_FILE")
-                if [ $(stat -c%s "$DL_FILE") -gt 500000 ]; then
-                  mv "$DL_FILE" "apks/$FNAME"
-                fi
-              fi
-              rm -rf temp_tb
-            fi
-          done
-
-          ls -lh apks/
 
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
             EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
