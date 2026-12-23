@@ -12,50 +12,85 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - name: Получение файлов репозитория
-        uses: actions/checkout@v4
-
-      - name: Настройка Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Скачивание официальных APK с GitHub
+      - name: Скачивание и обновление актуальных APK в релизе v.1.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p apks
 
-          # 1. ByeByeDPI
+          # 1. ByeByeDPI (GitHub -> ByeByeDPI.apk)
           gh release download --repo romanvht/ByeByeDPI --pattern "*universal-release.apk" --dir apks --clobber || true
           FILE_DPI=$(ls apks/ByeByeDPI*universal-release.apk 2>/dev/null | head -n 1)
           [ -n "$FILE_DPI" ] && mv "$FILE_DPI" apks/ByeByeDPI.apk
 
-          # 2. SmartTube
+          # 2. SmartTube (GitHub -> smarttube_stable.apk)
           gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
           FILE_ST=$(ls apks/*SmartTube*.apk apks/*smarttube*.apk 2>/dev/null | head -n 1)
           [ -n "$FILE_ST" ] && mv "$FILE_ST" apks/smarttube_stable.apk
 
-          # 3. TorrServe
+          # 3. TorrServe (GitHub -> TorrServe_MatriX.apk)
           gh release download --repo YouROK/TorrServe --pattern "*.apk" --dir apks --clobber || true
           FILE_TS=$(ls apks/TorrServe*.apk 2>/dev/null | head -n 1)
           [ -n "$FILE_TS" ] && mv "$FILE_TS" apks/TorrServe_MatriX.apk
 
-          # 4. BYLAMPA-ATV (Bylumpa/BYLAMPA-ATV -> YLAMPA.apk)
+          # 4. BYLAMPA-ATV (GitHub -> YLAMPA.apk)
           gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*.apk" --dir apks --clobber || true
           FILE_LM=$(ls apks/*.apk 2>/dev/null | grep -viE "ByeByeDPI|smarttube|TorrServe" | head -n 1)
           [ -n "$FILE_LM" ] && mv "$FILE_LM" apks/YLAMPA.apk
 
-      - name: Скачивание приложений с 4PDA
-        env:
-          PDA_MEMBER_ID: ${{ secrets.PDA_MEMBER_ID }}
-          PDA_PASS_HASH: ${{ secrets.PDA_PASS_HASH }}
-        run: python3 .github/scripts/fetch_4pda.py
+          # 5. FreeZona RU (GitHub julay123/mobi.zona -> FreeZona.apk)
+          gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
+          FILE_FZ=$(ls apks/FreeZona*RU_ultra_aligned.apk 2>/dev/null | head -n 1)
+          [ -n "$FILE_FZ" ] && mv "$FILE_FZ" apks/FreeZona.apk
 
-      - name: Загрузка обновлённых APK в релиз v.1.0
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
+          # 6. Seena & Zalipay (tvbox.one без капчи -> Seena.apk и zalipay.apk)
+          python3 - << 'EOF'
+          import re
+          import urllib.request
+
+          HEADERS = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Referer": "https://www.tvbox.one/"
+          }
+
+          SOURCES = [
+              ("https://www.tvbox.one/apps/seena.html", "apks/Seena.apk", ["armeabi-v7a", "arm64-v8a", ".apk"]),
+              ("https://www.tvbox.one/apps/zalipay.html", "apks/zalipay.apk", [".apk"]),
+          ]
+
+          for page_url, out_file, prefs in SOURCES:
+              try:
+                  req = urllib.request.Request(page_url, headers=HEADERS)
+                  html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
+                  links = re.findall(r'href=["\'](https?://[^"\']+\.apk|/[^"\']+\.apk)["\']', html, re.IGNORECASE)
+                  if not links:
+                      print(f"[!] APK не найдены на {page_url}")
+                      continue
+                  chosen = None
+                  for p in prefs:
+                      for l in links:
+                          if p in l.lower():
+                              chosen = l
+                              break
+                      if chosen:
+                          break
+                  chosen = chosen or links[0]
+                  if chosen.startswith("/"):
+                      chosen = "https://www.tvbox.one" + chosen
+                  print(f"Downloading {out_file} from {chosen}")
+                  apk_req = urllib.request.Request(chosen, headers={**HEADERS, "Referer": page_url})
+                  data = urllib.request.urlopen(apk_req, timeout=60).read()
+                  if len(data) > 500_000 and data[:2] == b"PK":
+                      with open(out_file, "wb") as f:
+                          f.write(data)
+                      print(f"[OK] Saved {out_file} ({len(data) // 1024} KB)")
+                  else:
+                      print(f"[!] Invalid APK response for {out_file} ({len(data)} bytes)")
+              except Exception as e:
+                  print(f"[Error] {out_file}: {e}")
+          EOF
+
+          # Загружаем все обновлённые APK в релиз v.1.0 с перезаписью
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
             gh release upload v.1.0 apks/*.apk --clobber --repo "${{ github.repository }}"
           else
