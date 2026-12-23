@@ -47,17 +47,14 @@ for target_name, cfg in APPS.items():
         page_title = title_match.group(1).strip() if title_match else "Без заголовка"
         print(f"  Заголовок страницы: {page_title} (размер HTML: {len(html)} байт)")
 
-        # Берём первый пост (шапку) с запасом до 150 КБ
         first_post = html.split("<!-- end post -->")[0] if "<!-- end post -->" in html else html[:150000]
 
-        # Ищем пары (ссылка на dl/post, текст внутри тега <a>)
         raw_links = re.findall(
             r'<a[^>]+href=["\'](https?://4pda\.to/forum/dl/post/\d+/[^"\']+)["\'][^>]*>(.*?)</a>',
             first_post,
             re.IGNORECASE | re.DOTALL
         )
 
-        # Оставляем только те, где в URL или в тексте ссылки есть .apk
         apk_links = []
         for href, text in raw_links:
             clean_text = re.sub(r"<[^>]+>", "", text).strip()
