@@ -15,7 +15,7 @@ jobs:
         run: |
           mkdir -p apks
 
-          gh release download --repo romanvht/ByeByeDPI --pattern "*universal-release.apk" --dir apks --clobber || true
+          gh release download --repo romanvht/ByeByeDPI --pattern "*universal*.apk" --dir apks --clobber || true
 
           BEFORE_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
           gh release download --repo yuliskov/SmartTube --pattern "*stable*universal*.apk" --dir apks --clobber || true
@@ -63,15 +63,19 @@ jobs:
           fi
           rm -rf temp_kt
 
-          SEENA_DIR="https://seena.su"
+          SEENA_BASE="https://seena.su"
+          SEENA_PATH="/updates/"
+          SEENA_DIR="${SEENA_BASE}${SEENA_PATH}"
           SEENA_LINK=$(curl -sL -A "Mozilla/5.0" "$SEENA_DIR" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | grep -viE '(arm64|armeabi|x86)' | sort -V | tail -n 1 || true)
           if [ -z "$SEENA_LINK" ]; then
             SEENA_LINK="Seena-1.10.0.apk"
           fi
-          if [[ "$SEENA_LINK" != http* ]]; then
-            SEENA_FULL="${SEENA_DIR}${SEENA_LINK}"
-          else
+          if [[ "$SEENA_LINK" == http* ]]; then
             SEENA_FULL="$SEENA_LINK"
+          elif [[ "$SEENA_LINK" == /* ]]; then
+            SEENA_FULL="${SEENA_BASE}${SEENA_LINK}"
+          else
+            SEENA_FULL="${SEENA_DIR}${SEENA_LINK}"
           fi
           SEENA_NAME=$(basename "$SEENA_FULL" | cut -d'?' -f1)
           curl -fL -A "Mozilla/5.0" "$SEENA_FULL" -o "apks/$SEENA_NAME" || true
@@ -79,7 +83,9 @@ jobs:
             rm -f "apks/$SEENA_NAME"
           fi
 
-          for PAGE in "https://tvbox.one" "https://tvbox.one" "https://tvbox.one"; do
+          TVBOX_BASE="https://www.tvbox.one"
+          for SLUG in "/apps/lift.html" "/apps/zalipay.html" "/apps/vimu-media-player-for-tv.html"; do
+            PAGE="${TVBOX_BASE}${SLUG}"
             LINKS=$(curl -sL -A "Mozilla/5.0" "$PAGE" | grep -oiE 'href="[^"]+\.apk[^"]*"' | sed -E 's/^href="|"$//g' || true)
             CHOSEN=$(echo "$LINKS" | grep -i "universal" | head -n 1 || true)
             if [ -z "$CHOSEN" ]; then
@@ -90,7 +96,8 @@ jobs:
             fi
             if [ -n "$CHOSEN" ]; then
               if [[ "$CHOSEN" != http* ]]; then
-                CHOSEN="https://tvbox.one${CHOSEN}"
+                [[ "$CHOSEN" != /* ]] && CHOSEN="/${CHOSEN}"
+                CHOSEN="${TVBOX_BASE}${CHOSEN}"
               fi
               FNAME=$(basename "$CHOSEN" | cut -d'?' -f1)
               curl -fL -A "Mozilla/5.0" "$CHOSEN" -o "apks/$FNAME" || true
