@@ -2,8 +2,8 @@ name: Auto Update APKs
 
 on:
   schedule:
-    - cron: '0 */12 * * *' # Проверка каждые 12 часов
-  workflow_dispatch:       # Ручной запуск
+    - cron: '0 */12 * * *' # Автоматическая проверка каждые 12 часов
+  workflow_dispatch:       # Кнопка для ручного запуска в любое время
 
 permissions:
   contents: write
@@ -12,28 +12,52 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - name: Скачивание и загрузка актуальных APK
+      - name: Получение файлов репозитория
+        uses: actions/checkout@v4
+
+      - name: Настройка Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Скачивание официальных APK с GitHub
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p apks
 
-          # 1. SmartTube (yuliskov/SmartTube)
+          # 1. ByeByeDPI
+          gh release download --repo romanvht/ByeByeDPI --pattern "*universal-release.apk" --dir apks --clobber || true
+          FILE_DPI=$(ls apks/ByeByeDPI*universal-release.apk 2>/dev/null | head -n 1)
+          [ -n "$FILE_DPI" ] && mv "$FILE_DPI" apks/ByeByeDPI.apk
+
+          # 2. SmartTube
           gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
-          ST_FILE=$(ls apks/*SmartTube*.apk apks/*smarttube*.apk 2>/dev/null | head -n 1)
-          if [ -n "$ST_FILE" ]; then
-            mv "$ST_FILE" apks/SmartTube.apk
-          fi
+          FILE_ST=$(ls apks/*SmartTube*.apk apks/*smarttube*.apk 2>/dev/null | head -n 1)
+          [ -n "$FILE_ST" ] && mv "$FILE_ST" apks/smarttube_stable.apk
 
-          # 2. TorrServe (YouROK/TorrServe)
+          # 3. TorrServe
           gh release download --repo YouROK/TorrServe --pattern "*.apk" --dir apks --clobber || true
-          TS_FILE=$(ls apks/*TorrServe*.apk 2>/dev/null | head -n 1)
-          if [ -n "$TS_FILE" ]; then
-            mv "$TS_FILE" apks/TorrServe.apk
-          fi
+          FILE_TS=$(ls apks/TorrServe*.apk 2>/dev/null | head -n 1)
+          [ -n "$FILE_TS" ] && mv "$FILE_TS" apks/TorrServe_MatriX.apk
 
-          # Создаём релиз "latest" (если его нет) и загружаем обновлённые файлы
+          # 4. BYLAMPA-ATV (Bylumpa/BYLAMPA-ATV -> YLAMPA.apk)
+          gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*.apk" --dir apks --clobber || true
+          FILE_LM=$(ls apks/*.apk 2>/dev/null | grep -viE "ByeByeDPI|smarttube|TorrServe" | head -n 1)
+          [ -n "$FILE_LM" ] && mv "$FILE_LM" apks/YLAMPA.apk
+
+      - name: Скачивание приложений с 4PDA
+        env:
+          PDA_MEMBER_ID: ${{ secrets.PDA_MEMBER_ID }}
+          PDA_PASS_HASH: ${{ secrets.PDA_PASS_HASH }}
+        run: python3 .github/scripts/fetch_4pda.py
+
+      - name: Загрузка обновлённых APK в релиз v.1.0
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
-            gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create latest --title "Актуальные версии APK" --notes "Автоматическое обновление APK" --repo "${{ github.repository }}"
-            gh release upload latest apks/*.apk --clobber --repo "${{ github.repository }}"
+            gh release upload v.1.0 apks/*.apk --clobber --repo "${{ github.repository }}"
+          else
+            echo "Новых APK для загрузки не найдено."
           fi
