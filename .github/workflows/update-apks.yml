@@ -1,14 +1,10 @@
-yaml
 name: Auto Update APKs
-
 on:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
-
 permissions:
   contents: write
-
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -19,10 +15,8 @@ jobs:
         run: |
           mkdir -p apks
 
-          # 1. ByeByeDPI (universal)
           gh release download --repo romanvht/ByeByeDPI --pattern "*universal-release.apk" --dir apks --clobber || true
 
-          # 2. SmartTube (universal -> armeabi-v7a)
           BEFORE_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
           gh release download --repo yuliskov/SmartTube --pattern "*stable*universal*.apk" --dir apks --clobber || true
           AFTER_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
@@ -30,7 +24,6 @@ jobs:
             gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
           fi
 
-          # 3. TorrServe MatriX
           MATRIX_TAG=$(gh api repos/YouROK/TorrServe/releases --jq '[.[] | select(.tag_name | test("MatriX"; "i"))][0].tag_name' 2>/dev/null || true)
           if [ -n "$MATRIX_TAG" ] && [ "$MATRIX_TAG" != "null" ]; then
             mkdir -p temp_ts
@@ -47,7 +40,6 @@ jobs:
             rm -rf temp_ts
           fi
 
-          # 4. BYLAMPA-ATV (всегда сохраняется как YLAMPA.apk)
           mkdir -p temp_lampa
           gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*universal*.apk" --dir temp_lampa --clobber || true
           FILE_LM=$(ls temp_lampa/*.apk 2>/dev/null | head -n 1)
@@ -60,10 +52,8 @@ jobs:
           fi
           rm -rf temp_lampa
 
-          # 5. FreeZona RU
           gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
 
-          # 6. Kinotrek-TV (ТВ-версия без _mobile)
           mkdir -p temp_kt
           gh release download --repo dncdante911/Kinotrek-TV --pattern "*.apk" --dir temp_kt --clobber || true
           FILE_KT=$(ls temp_kt/*.apk 2>/dev/null | grep -vi "mobile" | head -n 1)
@@ -73,7 +63,6 @@ jobs:
           fi
           rm -rf temp_kt
 
-          # 7. Seena (seena.su/updates/)
           SEENA_DIR="https://seena.su"
           SEENA_LINK=$(curl -sL -A "Mozilla/5.0" "$SEENA_DIR" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | grep -viE '(arm64|armeabi|x86)' | sort -V | tail -n 1 || true)
           if [ -z "$SEENA_LINK" ]; then
@@ -90,7 +79,6 @@ jobs:
             rm -f "apks/$SEENA_NAME"
           fi
 
-          # 8. Lift, Zalipay и Vimu с tvbox.one
           for PAGE in "https://tvbox.one" "https://tvbox.one" "https://tvbox.one"; do
             LINKS=$(curl -sL -A "Mozilla/5.0" "$PAGE" | grep -oiE 'href="[^"]+\.apk[^"]*"' | sed -E 's/^href="|"$//g' || true)
             CHOSEN=$(echo "$LINKS" | grep -i "universal" | head -n 1 || true)
@@ -112,7 +100,6 @@ jobs:
             fi
           done
 
-          # Удаляем старые версии обновлённых APK из релиза v.1.0 (кроме YLAMPA.apk)
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
             EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
             for new_file in apks/*.apk; do
