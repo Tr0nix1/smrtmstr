@@ -3,7 +3,7 @@ name: Auto Update APKs
 on:
   schedule:
     - cron: '0 */12 * * *' # Проверка каждые 12 часов
-  workflow_dispatch:       # Кнопка для ручного запуска в любой момент
+  workflow_dispatch:       # Кнопка для ручного запуска
 
 permissions:
   contents: write
@@ -19,18 +19,14 @@ jobs:
           mkdir -p apks
 
           # 1. SmartTube (официальный релиз)
-          SMARTTUBE_URL=$(curl -sL "https://github.com" \
-
-            | jq -r '.assets[] | select(.name | test("stable.*armeabi-v7a\\.apk$")) | .browser_download_url' | head -n 1)
+          SMARTTUBE_URL=$(curl -sL "https://github.com" | jq -r '.assets[] | select(.name | test("stable.*armeabi-v7a\\.apk$")) | .browser_download_url' | head -n 1)
           if [ -n "$SMARTTUBE_URL" ] && [ "$SMARTTUBE_URL" != "null" ]; then
             echo "Downloading SmartTube: $SMARTTUBE_URL"
             curl -fL "$SMARTTUBE_URL" -o apks/SmartTube.apk
           fi
 
           # 2. TorrServe (официальный релиз)
-          TORRSERVE_URL=$(curl -sL "https://github.com" \
-
-            | jq -r '.assets[] | select(.name | endswith(".apk")) | .browser_download_url' | head -n 1)
+          TORRSERVE_URL=$(curl -sL "https://github.com" | jq -r '.assets[] | select(.name | endswith(".apk")) | .browser_download_url' | head -n 1)
           if [ -n "$TORRSERVE_URL" ] && [ "$TORRSERVE_URL" != "null" ]; then
             echo "Downloading TorrServe: $TORRSERVE_URL"
             curl -fL "$TORRSERVE_URL" -o apks/TorrServe.apk
@@ -38,7 +34,6 @@ jobs:
 
           # Создаём релиз "latest", если его ещё нет, и загружаем APK с перезаписью
           if [ "$(ls -A apks)" ]; then
-            gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1 || \
-              gh release create latest --title "Актуальные версии APK" --notes "Автоматическое обновление APK" --repo "${{ github.repository }}"
+            gh release view latest --repo "${{ github.repository }}" >/dev/null 2>&1 || gh release create latest --title "Актуальные версии APK" --notes "Автоматическое обновление APK" --repo "${{ github.repository }}"
             gh release upload latest apks/*.apk --clobber --repo "${{ github.repository }}"
           fi
