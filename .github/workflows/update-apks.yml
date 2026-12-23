@@ -2,8 +2,8 @@ name: Auto Update APKs
 
 on:
   schedule:
-    - cron: '0 */12 * * *' # Автоматическая проверка каждые 12 часов
-  workflow_dispatch:       # Кнопка для ручного запуска в любое время
+    - cron: '0 0 * * *' # Автоматическая проверка 1 раз в сутки (в 03:00 МСК)
+  workflow_dispatch:    # Кнопка для ручного запуска в любое время
 
 permissions:
   contents: write
