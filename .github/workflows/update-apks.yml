@@ -1,9 +1,10 @@
+yaml
 name: Auto Update APKs
 
 on:
   schedule:
-    - cron: '0 0 * * *' # Автоматическая проверка 1 раз в сутки (в 03:00 МСК)
-  workflow_dispatch:    # Кнопка для ручного запуска в любое время
+    - cron: '0 0 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,16 +13,16 @@ jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - name: Скачивание и обновление APK в релизе v.1.0
+      - name: Update APKs in v.1.0
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p apks
 
-          # 1. ByeByeDPI (universal с оригинальным именем и версией)
+          # 1. ByeByeDPI (universal)
           gh release download --repo romanvht/ByeByeDPI --pattern "*universal-release.apk" --dir apks --clobber || true
 
-          # 2. SmartTube (приоритет universal, резерв armeabi-v7a, с оригинальным именем и версией)
+          # 2. SmartTube (universal -> armeabi-v7a)
           BEFORE_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
           gh release download --repo yuliskov/SmartTube --pattern "*stable*universal*.apk" --dir apks --clobber || true
           AFTER_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
@@ -29,10 +30,9 @@ jobs:
             gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
           fi
 
-          # 3. TorrServe MatriX (последний тег MatriX, берём любой .apk внутри этого релиза)
+          # 3. TorrServe MatriX
           MATRIX_TAG=$(gh api repos/YouROK/TorrServe/releases --jq '[.[] | select(.tag_name | test("MatriX"; "i"))][0].tag_name' 2>/dev/null || true)
           if [ -n "$MATRIX_TAG" ] && [ "$MATRIX_TAG" != "null" ]; then
-            echo "Downloading TorrServe MatriX tag: $MATRIX_TAG"
             mkdir -p temp_ts
             gh release download "$MATRIX_TAG" --repo YouROK/TorrServe --pattern "*.apk" --dir temp_ts --clobber || true
             FILE_TS=$(ls temp_ts/*.apk 2>/dev/null | head -n 1)
@@ -47,7 +47,7 @@ jobs:
             rm -rf temp_ts
           fi
 
-          # 4. BYLAMPA-ATV (всегда сохраняется с постоянным именем YLAMPA.apk)
+          # 4. BYLAMPA-ATV (всегда сохраняется как YLAMPA.apk)
           mkdir -p temp_lampa
           gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*universal*.apk" --dir temp_lampa --clobber || true
           FILE_LM=$(ls temp_lampa/*.apk 2>/dev/null | head -n 1)
@@ -60,10 +60,10 @@ jobs:
           fi
           rm -rf temp_lampa
 
-          # 5. FreeZona RU (оригинальное имя и версия)
+          # 5. FreeZona RU
           gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
 
-          # 6. Kinotrek-TV (ТВ-версия без _mobile с префиксом Kinotrek-TV_)
+          # 6. Kinotrek-TV (ТВ-версия без _mobile)
           mkdir -p temp_kt
           gh release download --repo dncdante911/Kinotrek-TV --pattern "*.apk" --dir temp_kt --clobber || true
           FILE_KT=$(ls temp_kt/*.apk 2>/dev/null | grep -vi "mobile" | head -n 1)
@@ -73,113 +73,46 @@ jobs:
           fi
           rm -rf temp_kt
 
-          # 7. Seena (seena.su/updates/), Lift, Zalipay & Vimu (tvbox.one) — с оригинальными именами и версиями
-          python3 - << 'EOF'
-          import os
-          import re
-          import urllib.parse
-          import urllib.request
+          # 7. Seena (seena.su/updates/)
+          SEENA_DIR="https://seena.su"
+          SEENA_LINK=$(curl -sL -A "Mozilla/5.0" "$SEENA_DIR" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | grep -viE '(arm64|armeabi|x86)' | sort -V | tail -n 1 || true)
+          if [ -z "$SEENA_LINK" ]; then
+            SEENA_LINK="Seena-1.10.0.apk"
+          fi
+          if [[ "$SEENA_LINK" != http* ]]; then
+            SEENA_FULL="${SEENA_DIR}${SEENA_LINK}"
+          else
+            SEENA_FULL="$SEENA_LINK"
+          fi
+          SEENA_NAME=$(basename "$SEENA_FULL" | cut -d'?' -f1)
+          curl -fL -A "Mozilla/5.0" "$SEENA_FULL" -o "apks/$SEENA_NAME" || true
+          if [ -f "apks/$SEENA_NAME" ] && [ $(stat -c%s "apks/$SEENA_NAME") -lt 500000 ]; then
+            rm -f "apks/$SEENA_NAME"
+          fi
 
-          HEADERS = {
-              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-          }
+          # 8. Lift, Zalipay и Vimu с tvbox.one
+          for PAGE in "https://tvbox.one" "https://tvbox.one" "https://tvbox.one"; do
+            LINKS=$(curl -sL -A "Mozilla/5.0" "$PAGE" | grep -oiE 'href="[^"]+\.apk[^"]*"' | sed -E 's/^href="|"$//g' || true)
+            CHOSEN=$(echo "$LINKS" | grep -i "universal" | head -n 1 || true)
+            if [ -z "$CHOSEN" ]; then
+              CHOSEN=$(echo "$LINKS" | grep -i "armeabi-v7a" | head -n 1 || true)
+            fi
+            if [ -z "$CHOSEN" ]; then
+              CHOSEN=$(echo "$LINKS" | head -n 1 || true)
+            fi
+            if [ -n "$CHOSEN" ]; then
+              if [[ "$CHOSEN" != http* ]]; then
+                CHOSEN="https://tvbox.one${CHOSEN}"
+              fi
+              FNAME=$(basename "$CHOSEN" | cut -d'?' -f1)
+              curl -fL -A "Mozilla/5.0" "$CHOSEN" -o "apks/$FNAME" || true
+              if [ -f "apks/$FNAME" ] && [ $(stat -c%s "apks/$FNAME") -lt 500000 ]; then
+                rm -f "apks/$FNAME"
+              fi
+            fi
+          done
 
-          def parse_ver(name):
-              nums = [int(x) for x in re.findall(r'\d+', name)]
-              return tuple(nums) if nums else (0,)
-
-          # 7.1 Seena: сканируем seena.su/updates/ или используем прямую ссылку на Seena-1.10.0.apk
-          seena_host = "https://seena.su"
-          seena_dir = seena_host + "/updates/"
-          seena_saved = False
-          try:
-              req = urllib.request.Request(seena_dir, headers={**HEADERS, "Referer": seena_host + "/"})
-              html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
-              links = re.findall(r'href=["']([^"']+\.apk(?:\?[^"']*)?)["']', html, re.IGNORECASE)
-              if links:
-                  general = [l for l in links if not re.search(r'(arm64|armeabi|x86)', l, re.IGNORECASE)]
-                  pool = general if general else links
-                  best = max(pool, key=lambda l: parse_ver(os.path.basename(l)))
-                  chosen = urllib.parse.urljoin(seena_dir, best)
-                  apk_req = urllib.request.Request(chosen, headers={**HEADERS, "Referer": seena_dir})
-                  data = urllib.request.urlopen(apk_req, timeout=60).read()
-                  orig_name = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(chosen).path))
-                  if len(data) > 500_000 and data[:2] == b"PK":
-                      with open(os.path.join("apks", orig_name), "wb") as f:
-                          f.write(data)
-                      print(f"[OK] Saved apks/{orig_name} ({len(data) // 1024} KB)")
-                      seena_saved = True
-          except Exception as e:
-              print(f"[Info] Seena dir check: {e}")
-
-          if not seena_saved:
-              try:
-                  fallback_url = seena_dir + "Seena-1.10.0.apk"
-                  apk_req = urllib.request.Request(fallback_url, headers={**HEADERS, "Referer": seena_host + "/"})
-                  data = urllib.request.urlopen(apk_req, timeout=60).read()
-                  if len(data) > 500_000 and data[:2] == b"PK":
-                      with open(os.path.join("apks", "Seena-1.10.0.apk"), "wb") as f:
-                          f.write(data)
-                      print(f"[OK] Saved apks/Seena-1.10.0.apk ({len(data) // 1024} KB)")
-              except Exception as e:
-                  print(f"[Error] Seena fallback: {e}")
-
-          # 7.2 Lift, Zalipay & Vimu с tvbox.one
-          tvbox_base = "https://www.tvbox.one/apps/"
-          SOURCES = [
-              (tvbox_base + "lift.html", ["universal", "armeabi-v7a", ".apk"]),
-              (tvbox_base + "zalipay.html", ["universal", "armeabi-v7a", ".apk"]),
-              (tvbox_base + "vimu-media-player-for-tv.html", ["universal", "armeabi-v7a", "arm64-v8a", ".apk"]),
-          ]
-
-          for page_url, prefs in SOURCES:
-              try:
-                  req = urllib.request.Request(page_url, headers={**HEADERS, "Referer": page_url})
-                  html = urllib.request.urlopen(req, timeout=25).read().decode("utf-8", errors="ignore")
-                  links = re.findall(r'href=["']([^"']+\.apk(?:\?[^"']*)?)["']', html, re.IGNORECASE)
-                  if not links:
-                      print(f"[!] APK не найдены на {page_url}")
-                      continue
-                  chosen = None
-                  for p in prefs:
-                      for l in links:
-                          if p in l.lower():
-                              chosen = l
-                              break
-                      if chosen:
-                          break
-                  chosen = urllib.parse.urljoin(page_url, chosen or links[0])
-                  apk_req = urllib.request.Request(chosen, headers={**HEADERS, "Referer": page_url})
-                  with urllib.request.urlopen(apk_req, timeout=60) as resp:
-                      data = resp.read()
-                      final_url = resp.geturl()
-                      cd = resp.headers.get("Content-Disposition", "")
-
-                  orig_name = ""
-                  m_cd = re.search(r'filename\*?=(?:UTF-8'')?["']?([^"';
-]+)', cd, re.IGNORECASE)
-                  if m_cd:
-                      orig_name = urllib.parse.unquote(m_cd.group(1).strip())
-                  if not orig_name or not orig_name.lower().endswith(".apk"):
-                      path_name = os.path.basename(urllib.parse.urlparse(final_url).path)
-                      orig_name = urllib.parse.unquote(path_name)
-
-                  orig_name = re.sub(r'[\/:*?"<>|]', "_", orig_name)
-                  if not orig_name.lower().endswith(".apk"):
-                      orig_name += ".apk"
-
-                  if len(data) > 500_000 and data[:2] == b"PK":
-                      out_path = os.path.join("apks", orig_name)
-                      with open(out_path, "wb") as f:
-                          f.write(data)
-                      print(f"[OK] Saved {out_path} ({len(data) // 1024} KB)")
-                  else:
-                      print(f"[!] Invalid APK response from {chosen} ({len(data)} bytes)")
-              except Exception as e:
-                  print(f"[Error] {page_url}: {e}")
-          EOF
-
-          # Удаляем из релиза v.1.0 старые версии обновляемых приложений (кроме YLAMPA.apk, который перезапишется напрямую)
+          # Удаляем старые версии обновлённых APK из релиза v.1.0 (кроме YLAMPA.apk)
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
             EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
             for new_file in apks/*.apk; do
@@ -194,14 +127,10 @@ jobs:
               if [ -n "$prefix" ] && [ ${#prefix} -ge 4 ]; then
                 for old in $EXISTING; do
                   if [[ "$old" == "$prefix"* ]] && [[ "$old" != "$base" ]]; then
-                    echo "Удаляем старую версию из релиза: $old (замена на $base)"
                     gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
                   fi
                 done
               fi
             done
-
             gh release upload v.1.0 apks/*.apk --clobber --repo "${{ github.repository }}"
-          else
-            echo "Новых APK для загрузки не найдено."
           fi
