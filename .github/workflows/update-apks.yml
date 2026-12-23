@@ -1,0 +1,40 @@
+name: Auto Update APKs
+
+on:
+  schedule:
+    - cron: '0 */12 * * *' # Проверка каждые 12 часов
+  workflow_dispatch:       # Кнопка для ручного запуска в любой момент
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Скачивание и загрузка актуальных APK
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p apks
+
+          # 1. SmartTube (официальный релиз)
+          SMARTTUBE_URL=$(curl -s https://github.com \
+
+            | jq -r '.assets[] | select(.name | test("stable.*armeabi-v7a\\.apk$")) | .browser_download_url' | head -n 1)
+          if [ -n "$SMARTTUBE_URL" ]; then
+            curl -L "$SMARTTUBE_URL" -o apks/SmartTube.apk
+          fi
+
+          # 2. TorrServe MatriX (официальный релиз)
+          TORRSERVE_URL=$(curl -s https://github.com \
+
+            | jq -r '.assets[] | select(.name | test("TorrServe_MatriX.*Client.*\\.apk$")) | .browser_download_url' | head -n 1)
+          if [ -n "$TORRSERVE_URL" ]; then
+            curl -L "$TORRSERVE_URL" -o apks/TorrServe.apk
+          fi
+
+          # Загружаем в ваш релиз "latest" с перезаписью старых файлов
+          if [ "$(ls -A apks)" ]; then
+            gh release upload latest apks/*.apk --clobber --repo "${{ github.repository }}"
+          fi
