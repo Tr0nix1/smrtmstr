@@ -56,6 +56,8 @@ jobs:
 
           gh release download --repo vibe2code/zalipay_apk --pattern "*universal*.apk" --dir apks --clobber || true
 
+          gh release download --repo Briaks01/tv-channels --pattern "*.apk" --dir apks --clobber || true
+
           # ---------- SEENA: прямая ссылка, всегда последняя версия ----------
           SEENA_NAME="Seena.apk"
           SEENA_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$SEENA_NAME" "https://seena.online/d.apk" || true)
@@ -71,9 +73,7 @@ jobs:
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
           LIFT_HTML=$(curl -sL -A "$UA" "https://liftapp.ink/")
           echo "LIFT: получено ${#LIFT_HTML} байт главной страницы"
-          # 1) прямой .apk в разметке или скриптах
           LIFT_DL=$(echo "$LIFT_HTML" | grep -oiE "[^\"' ><]+\.apk" | grep -viE '\.apk[a-z]' | sort -uV | tail -n 1 || true)
-          # 2) нет прямого — проверяем каждую ссылку со страницы: ищем ту, что ведёт на apk
           if [ -z "$LIFT_DL" ]; then
             for HREF in $(echo "$LIFT_HTML" | grep -oiE 'href="[^"]+"' | sed -E 's/^href="|"$//g' | sort -u); do
               case "$HREF" in
@@ -137,7 +137,9 @@ jobs:
               fi
               if [ -n "$prefix" ] && [ ${#prefix} -ge 4 ]; then
                 for old in $EXISTING; do
-                  if [[ "${old,,}" == "${prefix,,}"* ]] && [[ "$old" != "$base" ]]; then
+                  if [[ "$old" == "d.apk" && "$base" == "Seena.apk" ]]; then
+                    gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
+                  elif [[ "${old,,}" == "${prefix,,}"* ]] && [[ "$old" != "$base" ]]; then
                     gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
                   fi
                 done
