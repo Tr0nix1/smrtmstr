@@ -56,64 +56,70 @@ jobs:
 
           gh release download --repo vibe2code/zalipay_apk --pattern "*universal*.apk" --dir apks --clobber || true
 
-          # ---------- SEENA ----------
-          SEENA_LINK=$(curl -sL -A "Mozilla/5.0" "https://seena.tv/updates/" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | grep -viE '(arm64|armeabi|x86)' | sort -uV | tail -n 1 || true)
-          if [ -z "$SEENA_LINK" ]; then
-            SEENA_LINK="https://seena.online/d.apk"
-            echo "SEENA: scrape пустой, беру прямую ссылку seena.online/d.apk"
-          fi
-          if [[ "$SEENA_LINK" == http* ]]; then
-            SEENA_FULL="$SEENA_LINK"
-          elif [[ "$SEENA_LINK" == /* ]]; then
-            SEENA_FULL="https://seena.tv${SEENA_LINK}"
-          else
-            SEENA_FULL="https://seena.tv/updates/${SEENA_LINK}"
-          fi
-          SEENA_NAME=$(basename "${SEENA_FULL%%\?*}")
-          if [[ "$SEENA_NAME" != *.apk ]]; then
-            SEENA_NAME="Seena.apk"
-          fi
-          SEENA_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$SEENA_NAME" "$SEENA_FULL" || true)
-          echo "SEENA: url=$SEENA_FULL code=$SEENA_CODE size=$(stat -c%s "apks/$SEENA_NAME" 2>/dev/null || echo 0)"
-          if [ ! -f "apks/$SEENA_NAME" ] || [ $(stat -c%s "apks/$SEENA_NAME") -lt 500000 ]; then
+          # ---------- SEENA: прямая ссылка, всегда последняя версия ----------
+          SEENA_NAME="Seena.apk"
+          SEENA_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$SEENA_NAME" "https://seena.online/d.apk" || true)
+          SEENA_SIZE=$(stat -c%s "apks/$SEENA_NAME" 2>/dev/null || echo 0)
+          echo "SEENA: code=$SEENA_CODE size=$SEENA_SIZE"
+          if [ "$SEENA_SIZE" -lt 500000 ]; then
             rm -f "apks/$SEENA_NAME"
             echo "SEENA: файл не скачался или слишком маленький"
           fi
 
           # ---------- LIFT ----------
-          LIFT_LINK=""
-          for LIFT_PAGE in "/" "/version-history.html"; do
-            LIFT_HTML=$(curl -sL -A "Mozilla/5.0" "https://liftapp.ink${LIFT_PAGE}")
-            echo "LIFT: страница ${LIFT_PAGE} — $(echo "$LIFT_HTML" | wc -c) байт"
-            if [ -z "$LIFT_LINK" ]; then
-              LIFT_LINK=$(echo "$LIFT_HTML" | grep -oiE "[^\"' ><]+\.apk" | grep -viE '\.apk[a-z]' | sort -uV | tail -n 1 || true)
-            fi
-          done
-          if [ -z "$LIFT_LINK" ]; then
-            echo "LIFT: ссылка на .apk не найдена, фрагменты страниц вокруг '.apk':"
-            curl -sL -A "Mozilla/5.0" "https://liftapp.ink/" | grep -oiE '.{0,70}[aA][pP][kK].{0,70}' | head -n 5 || echo "  слово APK на странице не встречается"
+          LIFT_DL=""
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+          LIFT_HTML=$(curl -sL -A "$UA" "https://liftapp.ink/")
+          echo "LIFT: получено ${#LIFT_HTML} байт главной страницы"
+          # 1) прямой .apk в разметке или скриптах
+          LIFT_DL=$(echo "$LIFT_HTML" | grep -oiE "[^\"' ><]+\.apk" | grep -viE '\.apk[a-z]' | sort -uV | tail -n 1 || true)
+          # 2) нет прямого — проверяем каждую ссылку со страницы: ищем ту, что ведёт на apk
+          if [ -z "$LIFT_DL" ]; then
+            for HREF in $(echo "$LIFT_HTML" | grep -oiE 'href="[^"]+"' | sed -E 's/^href="|"$//g' | sort -u); do
+              case "$HREF" in
+                \#*|mailto:*|tel:*|*.html|*.css|*.js|*.png|*.jpg|*.svg|*.ico|*.webp|*.xml) continue ;;
+                *t.me*|*liftw.ws*|*play.google*) continue ;;
+              esac
+              case "$HREF" in
+                http*) CAND="$HREF" ;;
+                /*) CAND="https://liftapp.ink$HREF" ;;
+                *) CAND="https://liftapp.ink/$HREF" ;;
+              esac
+              RES=$(curl -sL -A "$UA" -o /dev/null -w '%{http_code} %{content_type} %{url_effective}' --max-redirs 5 "$CAND" || true)
+              echo "LIFT: пробую $CAND -> $RES"
+              if echo "$RES" | grep -qiE 'android.package-archive|\.apk($|\?)'; then
+                LIFT_DL="$CAND"
+                break
+              fi
+            done
           fi
-          if [ -n "$LIFT_LINK" ]; then
-            if [[ "$LIFT_LINK" == http* ]]; then
-              LIFT_FULL="$LIFT_LINK"
-            elif [[ "$LIFT_LINK" == /* ]]; then
-              LIFT_FULL="https://liftapp.ink${LIFT_LINK}"
-            else
-              LIFT_FULL="https://liftapp.ink/${LIFT_LINK}"
-            fi
+          if [ -n "$LIFT_DL" ]; then
+            case "$LIFT_DL" in
+              http*) LIFT_FULL="$LIFT_DL" ;;
+              /*) LIFT_FULL="https://liftapp.ink$LIFT_DL" ;;
+              *) LIFT_FULL="https://liftapp.ink/$LIFT_DL" ;;
+            esac
             LIFT_NAME=$(basename "${LIFT_FULL%%\?*}")
-            echo "LIFT: скачиваю $LIFT_FULL"
-            LIFT_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$LIFT_NAME" "$LIFT_FULL" || true)
-            echo "LIFT: code=$LIFT_CODE size=$(stat -c%s "apks/$LIFT_NAME" 2>/dev/null || echo 0)"
-            if [ -f "apks/$LIFT_NAME" ] && [ $(stat -c%s "apks/$LIFT_NAME") -lt 500000 ]; then
+            [[ "$LIFT_NAME" != *.apk ]] && LIFT_NAME="Lift.apk"
+            echo "LIFT: скачиваю $LIFT_FULL как $LIFT_NAME"
+            LIFT_CODE=$(curl -sL -A "$UA" -w '%{http_code}' -o "apks/$LIFT_NAME" "$LIFT_FULL" || true)
+            LIFT_SIZE=$(stat -c%s "apks/$LIFT_NAME" 2>/dev/null || echo 0)
+            echo "LIFT: code=$LIFT_CODE size=$LIFT_SIZE"
+            if [ "$LIFT_SIZE" -lt 500000 ] || [ "$(head -c 2 "apks/$LIFT_NAME" 2>/dev/null)" != "PK" ]; then
               rm -f "apks/$LIFT_NAME"
-              echo "LIFT: файл слишком маленький, удалил"
-            elif [ -f "apks/$LIFT_NAME" ]; then
+              echo "LIFT: файл битый или слишком маленький, удалил"
+            else
               LIFT_VER=$(echo "$LIFT_NAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)
+              if [ -z "$LIFT_VER" ]; then
+                LIFT_VER=$(curl -sL -A "$UA" "https://liftapp.ink/version-history.html" | grep -oE '0\.[0-9]+\.[0-9]+' | head -n 1)
+              fi
               if [ -n "$LIFT_VER" ]; then
                 mv "apks/$LIFT_NAME" "apks/Lift_${LIFT_VER}.apk"
               fi
             fi
+          else
+            echo "LIFT: ссылка на apk не найдена. Первые строки страницы:"
+            echo "$LIFT_HTML" | head -c 2000
           fi
 
           echo "Итог в apks: $(ls -la apks/ 2>/dev/null)"
