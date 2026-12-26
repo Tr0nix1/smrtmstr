@@ -56,29 +56,42 @@ jobs:
 
           gh release download --repo vibe2code/zalipay_apk --pattern "*universal*.apk" --dir apks --clobber || true
 
-          SEENA_BASE="https://seena.su"
-          SEENA_PATH="/updates/"
-          SEENA_DIR="${SEENA_BASE}${SEENA_PATH}"
-          SEENA_LINK=$(curl -sL -A "Mozilla/5.0" "$SEENA_DIR" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | grep -viE '(arm64|armeabi|x86)' | sort -V | tail -n 1 || true)
+          # ---------- SEENA ----------
+          SEENA_LINK=$(curl -sL -A "Mozilla/5.0" "https://seena.tv/updates/" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | grep -viE '(arm64|armeabi|x86)' | sort -uV | tail -n 1 || true)
           if [ -z "$SEENA_LINK" ]; then
-            SEENA_LINK="Seena-1.10.0.apk"
+            SEENA_LINK="https://seena.online/d.apk"
+            echo "SEENA: scrape пустой, беру прямую ссылку seena.online/d.apk"
           fi
           if [[ "$SEENA_LINK" == http* ]]; then
             SEENA_FULL="$SEENA_LINK"
           elif [[ "$SEENA_LINK" == /* ]]; then
-            SEENA_FULL="${SEENA_BASE}${SEENA_LINK}"
+            SEENA_FULL="https://seena.tv${SEENA_LINK}"
           else
-            SEENA_FULL="${SEENA_DIR}${SEENA_LINK}"
+            SEENA_FULL="https://seena.tv/updates/${SEENA_LINK}"
           fi
-          SEENA_NAME=$(basename "$SEENA_FULL" | cut -d'?' -f1)
-          curl -fL -A "Mozilla/5.0" "$SEENA_FULL" -o "apks/$SEENA_NAME" || true
-          if [ -f "apks/$SEENA_NAME" ] && [ $(stat -c%s "apks/$SEENA_NAME") -lt 500000 ]; then
+          SEENA_NAME=$(basename "${SEENA_FULL%%\?*}")
+          if [[ "$SEENA_NAME" != *.apk ]]; then
+            SEENA_NAME="Seena.apk"
+          fi
+          SEENA_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$SEENA_NAME" "$SEENA_FULL" || true)
+          echo "SEENA: url=$SEENA_FULL code=$SEENA_CODE size=$(stat -c%s "apks/$SEENA_NAME" 2>/dev/null || echo 0)"
+          if [ ! -f "apks/$SEENA_NAME" ] || [ $(stat -c%s "apks/$SEENA_NAME") -lt 500000 ]; then
             rm -f "apks/$SEENA_NAME"
+            echo "SEENA: файл не скачался или слишком маленький"
           fi
 
-          LIFT_LINK=$(curl -sL -A "Mozilla/5.0" "https://liftapp.ink/" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | sort -uV | tail -n 1 || true)
+          # ---------- LIFT ----------
+          LIFT_LINK=""
+          for LIFT_PAGE in "/" "/version-history.html"; do
+            LIFT_HTML=$(curl -sL -A "Mozilla/5.0" "https://liftapp.ink${LIFT_PAGE}")
+            echo "LIFT: страница ${LIFT_PAGE} — $(echo "$LIFT_HTML" | wc -c) байт"
+            if [ -z "$LIFT_LINK" ]; then
+              LIFT_LINK=$(echo "$LIFT_HTML" | grep -oiE "[^\"' ><]+\.apk" | grep -viE '\.apk[a-z]' | sort -uV | tail -n 1 || true)
+            fi
+          done
           if [ -z "$LIFT_LINK" ]; then
-            LIFT_LINK=$(curl -sL -A "Mozilla/5.0" "https://liftapp.ink/version-history.html" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | sort -uV | tail -n 1 || true)
+            echo "LIFT: ссылка на .apk не найдена, фрагменты страниц вокруг '.apk':"
+            curl -sL -A "Mozilla/5.0" "https://liftapp.ink/" | grep -oiE '.{0,70}[aA][pP][kK].{0,70}' | head -n 5 || echo "  слово APK на странице не встречается"
           fi
           if [ -n "$LIFT_LINK" ]; then
             if [[ "$LIFT_LINK" == http* ]]; then
@@ -88,34 +101,22 @@ jobs:
             else
               LIFT_FULL="https://liftapp.ink/${LIFT_LINK}"
             fi
-            if [[ "$LIFT_LINK" == *.html ]]; then
-              LIFT_LINK=$(curl -sL -A "Mozilla/5.0" "$LIFT_FULL" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | sort -uV | tail -n 1 || true)
-              if [ -n "$LIFT_LINK" ]; then
-                if [[ "$LIFT_LINK" == http* ]]; then
-                  LIFT_FULL="$LIFT_LINK"
-                elif [[ "$LIFT_LINK" == /* ]]; then
-                  LIFT_FULL="https://liftapp.ink${LIFT_LINK}"
-                else
-                  LIFT_FULL="https://liftapp.ink/${LIFT_LINK}"
-                fi
-              fi
-            fi
             LIFT_NAME=$(basename "${LIFT_FULL%%\?*}")
-            if [[ "$LIFT_NAME" == *.apk ]]; then
-              curl -fL -A "Mozilla/5.0" "$LIFT_FULL" -o "apks/$LIFT_NAME" || true
-              if [ -f "apks/$LIFT_NAME" ]; then
-                if [ $(stat -c%s "apks/$LIFT_NAME") -lt 500000 ]; then
-                  rm -f "apks/$LIFT_NAME"
-                else
-                  LIFT_VER=$(echo "$LIFT_NAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)
-                  if [ -n "$LIFT_VER" ]; then
-                    mv "apks/$LIFT_NAME" "apks/Lift_${LIFT_VER}.apk"
-                    LIFT_NAME="Lift_${LIFT_VER}.apk"
-                  fi
-                fi
+            echo "LIFT: скачиваю $LIFT_FULL"
+            LIFT_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$LIFT_NAME" "$LIFT_FULL" || true)
+            echo "LIFT: code=$LIFT_CODE size=$(stat -c%s "apks/$LIFT_NAME" 2>/dev/null || echo 0)"
+            if [ -f "apks/$LIFT_NAME" ] && [ $(stat -c%s "apks/$LIFT_NAME") -lt 500000 ]; then
+              rm -f "apks/$LIFT_NAME"
+              echo "LIFT: файл слишком маленький, удалил"
+            elif [ -f "apks/$LIFT_NAME" ]; then
+              LIFT_VER=$(echo "$LIFT_NAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)
+              if [ -n "$LIFT_VER" ]; then
+                mv "apks/$LIFT_NAME" "apks/Lift_${LIFT_VER}.apk"
               fi
             fi
           fi
+
+          echo "Итог в apks: $(ls -la apks/ 2>/dev/null)"
 
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
             EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
