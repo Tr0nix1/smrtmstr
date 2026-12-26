@@ -76,6 +76,47 @@ jobs:
             rm -f "apks/$SEENA_NAME"
           fi
 
+          LIFT_LINK=$(curl -sL -A "Mozilla/5.0" "https://liftapp.ink/" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | sort -uV | tail -n 1 || true)
+          if [ -z "$LIFT_LINK" ]; then
+            LIFT_LINK=$(curl -sL -A "Mozilla/5.0" "https://liftapp.ink/version-history.html" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | sort -uV | tail -n 1 || true)
+          fi
+          if [ -n "$LIFT_LINK" ]; then
+            if [[ "$LIFT_LINK" == http* ]]; then
+              LIFT_FULL="$LIFT_LINK"
+            elif [[ "$LIFT_LINK" == /* ]]; then
+              LIFT_FULL="https://liftapp.ink${LIFT_LINK}"
+            else
+              LIFT_FULL="https://liftapp.ink/${LIFT_LINK}"
+            fi
+            if [[ "$LIFT_LINK" == *.html ]]; then
+              LIFT_LINK=$(curl -sL -A "Mozilla/5.0" "$LIFT_FULL" | grep -oiE 'href="[^"]+\.apk"' | sed -E 's/^href="|"$//g' | sort -uV | tail -n 1 || true)
+              if [ -n "$LIFT_LINK" ]; then
+                if [[ "$LIFT_LINK" == http* ]]; then
+                  LIFT_FULL="$LIFT_LINK"
+                elif [[ "$LIFT_LINK" == /* ]]; then
+                  LIFT_FULL="https://liftapp.ink${LIFT_LINK}"
+                else
+                  LIFT_FULL="https://liftapp.ink/${LIFT_LINK}"
+                fi
+              fi
+            fi
+            LIFT_NAME=$(basename "${LIFT_FULL%%\?*}")
+            if [[ "$LIFT_NAME" == *.apk ]]; then
+              curl -fL -A "Mozilla/5.0" "$LIFT_FULL" -o "apks/$LIFT_NAME" || true
+              if [ -f "apks/$LIFT_NAME" ]; then
+                if [ $(stat -c%s "apks/$LIFT_NAME") -lt 500000 ]; then
+                  rm -f "apks/$LIFT_NAME"
+                else
+                  LIFT_VER=$(echo "$LIFT_NAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)
+                  if [ -n "$LIFT_VER" ]; then
+                    mv "apks/$LIFT_NAME" "apks/Lift_${LIFT_VER}.apk"
+                    LIFT_NAME="Lift_${LIFT_VER}.apk"
+                  fi
+                fi
+              fi
+            fi
+          fi
+
           if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
             EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
             for new_file in apks/*.apk; do
