@@ -3,8 +3,10 @@ on:
   schedule:
     - cron: '0 0 * * *'
   workflow_dispatch:
+
 permissions:
   contents: write
+
 jobs:
   update:
     runs-on: ubuntu-latest
@@ -13,20 +15,24 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -e
           mkdir -p apks
 
-          gh release download --repo romanvht/ByeByeDPI --pattern "*universal*.apk" --dir apks --clobber || true
+          echo "=== 1. ByeByeDPI ==="
+          gh release download --repo romanvht/ByeByeDPI --pattern "*universal*.apk" --dir apks --clobber || echo "ByeByeDPI: не удалось скачать"
 
-          BEFORE_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
-          gh release download --repo yuliskov/SmartTube --pattern "*stable*universal*.apk" --dir apks --clobber || true
-          AFTER_ST=$(ls apks/*.apk 2>/dev/null | wc -l)
-          if [ "$BEFORE_ST" -eq "$AFTER_ST" ]; then
-            gh release download --repo yuliskov/SmartTube --pattern "*stable*armeabi-v7a*.apk" --dir apks --clobber || true
+          echo "=== 2. SmartTube ==="
+          ST_TAG=$(gh api repos/yuliskov/SmartTube/releases --jq '[.[] | select(.prerelease == false)][0].tag_name' 2>/dev/null || true)
+          if [ -n "$ST_TAG" ] && [ "$ST_TAG" != "null" ]; then
+            gh release download "$ST_TAG" --repo yuliskov/SmartTube --pattern "*universal*.apk" --dir apks --clobber || \
+            gh release download "$ST_TAG" --repo yuliskov/SmartTube --pattern "*armeabi-v7a*.apk" --dir apks --clobber || echo "SmartTube: файлы не найдены"
           fi
 
+          echo "=== 3. TorrServe ==="
           MATRIX_TAG=$(gh api repos/YouROK/TorrServe/releases --jq '[.[] | select(.tag_name | test("MatriX"; "i"))][0].tag_name' 2>/dev/null || true)
           if [ -n "$MATRIX_TAG" ] && [ "$MATRIX_TAG" != "null" ]; then
             mkdir -p temp_ts
+            gh release download "$MATRIX_TAG" --repo YouROK/TorrServe --pattern "*android*.apk" --dir temp_ts --clobber || \
             gh release download "$MATRIX_TAG" --repo YouROK/TorrServe --pattern "*.apk" --dir temp_ts --clobber || true
             FILE_TS=$(ls temp_ts/*.apk 2>/dev/null | head -n 1)
             if [ -n "$FILE_TS" ]; then
@@ -40,110 +46,88 @@ jobs:
             rm -rf temp_ts
           fi
 
+          echo "=== 4. BYLAMPA ==="
           mkdir -p temp_lampa
-          gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*universal*.apk" --dir temp_lampa --clobber || true
+          gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*universal*.apk" --dir temp_lampa --clobber || \
+          gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*.apk" --dir temp_lampa --clobber || true
           FILE_LM=$(ls temp_lampa/*.apk 2>/dev/null | head -n 1)
-          if [ -z "$FILE_LM" ]; then
-            gh release download --repo Bylumpa/BYLAMPA-ATV --pattern "*.apk" --dir temp_lampa --clobber || true
-            FILE_LM=$(ls temp_lampa/*.apk 2>/dev/null | head -n 1)
-          fi
           if [ -n "$FILE_LM" ]; then
             mv "$FILE_LM" apks/YLAMPA.apk
           fi
           rm -rf temp_lampa
 
-          gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || true
+          echo "=== 5. Zona / Zalipay / TV-Channels ==="
+          gh release download --repo julay123/mobi.zona --pattern "*RU_ultra_aligned.apk" --dir apks --clobber || echo "Zona: пропуск"
+          gh release download --repo vibe2code/zalipay_apk --pattern "*universal*.apk" --dir apks --clobber || echo "Zalipay: пропуск"
+          gh release download --repo Briaks01/tv-channels --pattern "*.apk" --dir apks --clobber || echo "TV-Channels: пропуск"
 
-          gh release download --repo vibe2code/zalipay_apk --pattern "*universal*.apk" --dir apks --clobber || true
-
-          gh release download --repo Briaks01/tv-channels --pattern "*.apk" --dir apks --clobber || true
-
-          # ---------- SEENA: прямая ссылка, всегда последняя версия ----------
+          echo "=== 6. Seena ==="
           SEENA_NAME="Seena.apk"
-          SEENA_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$SEENA_NAME" "https://seena.online/d.apk" || true)
+          SEENA_CODE=$(curl -sL -A "Mozilla/5.0" -w '%{http_code}' -o "apks/$SEENA_NAME" "https://seena.online" || true)
           SEENA_SIZE=$(stat -c%s "apks/$SEENA_NAME" 2>/dev/null || echo 0)
           echo "SEENA: code=$SEENA_CODE size=$SEENA_SIZE"
           if [ "$SEENA_SIZE" -lt 500000 ]; then
             rm -f "apks/$SEENA_NAME"
-            echo "SEENA: файл не скачался или слишком маленький"
           fi
 
-          # ---------- LIFT ----------
-          LIFT_DL=""
+          echo "=== 7. Lift ==="
           UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-          LIFT_HTML=$(curl -sL -A "$UA" "https://liftapp.ink/")
-          echo "LIFT: получено ${#LIFT_HTML} байт главной страницы"
+          LIFT_HTML=$(curl -sL -A "$UA" "https://liftapp.ink" || true)
           LIFT_DL=$(echo "$LIFT_HTML" | grep -oiE "[^\"' ><]+\.apk" | grep -viE '\.apk[a-z]' | sort -uV | tail -n 1 || true)
-          if [ -z "$LIFT_DL" ]; then
-            for HREF in $(echo "$LIFT_HTML" | grep -oiE 'href="[^"]+"' | sed -E 's/^href="|"$//g' | sort -u); do
-              case "$HREF" in
-                \#*|mailto:*|tel:*|*.html|*.css|*.js|*.png|*.jpg|*.svg|*.ico|*.webp|*.xml) continue ;;
-                *t.me*|*liftw.ws*|*play.google*) continue ;;
-              esac
-              case "$HREF" in
-                http*) CAND="$HREF" ;;
-                /*) CAND="https://liftapp.ink$HREF" ;;
-                *) CAND="https://liftapp.ink/$HREF" ;;
-              esac
-              RES=$(curl -sL -A "$UA" -o /dev/null -w '%{http_code} %{content_type} %{url_effective}' --max-redirs 5 "$CAND" || true)
-              echo "LIFT: пробую $CAND -> $RES"
-              if echo "$RES" | grep -qiE 'android.package-archive|\.apk($|\?)'; then
-                LIFT_DL="$CAND"
-                break
-              fi
-            done
-          fi
           if [ -n "$LIFT_DL" ]; then
             case "$LIFT_DL" in
               http*) LIFT_FULL="$LIFT_DL" ;;
               /*) LIFT_FULL="https://liftapp.ink$LIFT_DL" ;;
-              *) LIFT_FULL="https://liftapp.ink/$LIFT_DL" ;;
+              *) LIFT_FULL="https://liftapp.ink" ;;
             esac
             LIFT_NAME=$(basename "${LIFT_FULL%%\?*}")
             [[ "$LIFT_NAME" != *.apk ]] && LIFT_NAME="Lift.apk"
-            echo "LIFT: скачиваю $LIFT_FULL как $LIFT_NAME"
-            LIFT_CODE=$(curl -sL -A "$UA" -w '%{http_code}' -o "apks/$LIFT_NAME" "$LIFT_FULL" || true)
+            curl -sL -A "$UA" -o "apks/$LIFT_NAME" "$LIFT_FULL" || true
             LIFT_SIZE=$(stat -c%s "apks/$LIFT_NAME" 2>/dev/null || echo 0)
-            echo "LIFT: code=$LIFT_CODE size=$LIFT_SIZE"
             if [ "$LIFT_SIZE" -lt 500000 ] || [ "$(head -c 2 "apks/$LIFT_NAME" 2>/dev/null)" != "PK" ]; then
               rm -f "apks/$LIFT_NAME"
-              echo "LIFT: файл битый или слишком маленький, удалил"
             else
-              LIFT_VER=$(echo "$LIFT_NAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1)
-              if [ -z "$LIFT_VER" ]; then
-                LIFT_VER=$(curl -sL -A "$UA" "https://liftapp.ink/version-history.html" | grep -oE '0\.[0-9]+\.[0-9]+' | head -n 1)
-              fi
+              LIFT_VER=$(echo "$LIFT_NAME" | grep -oE '[0-9]+(\.[0-9]+)+' | head -n 1 || true)
               if [ -n "$LIFT_VER" ]; then
                 mv "apks/$LIFT_NAME" "apks/Lift_${LIFT_VER}.apk"
               fi
             fi
-          else
-            echo "LIFT: ссылка на apk не найдена. Первые строки страницы:"
-            echo "$LIFT_HTML" | head -c 2000
           fi
 
-          echo "Итог в apks: $(ls -la apks/ 2>/dev/null)"
+          echo "=== Скачанные файлы ==="
+          ls -lh apks/
 
-          if [ "$(ls -A apks/*.apk 2>/dev/null)" ]; then
-            EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
-            for new_file in apks/*.apk; do
-              base=$(basename "$new_file")
-              if [ "$base" = "YLAMPA.apk" ]; then
-                continue
-              fi
-              prefix=$(echo "$base" | sed -E 's/([_-][vV]?[0-9]+.*|\.apk$)//i')
-              if [[ "$base" == TorrServe_MatriX* ]]; then
-                prefix="TorrServe_"
-              fi
-              if [ -n "$prefix" ] && [ ${#prefix} -ge 4 ]; then
-                for old in $EXISTING; do
-                  if [[ "$old" == "d.apk" && "$base" == "Seena.apk" ]]; then
-                    gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
-                  elif [[ "${old,,}" == "${prefix,,}"* ]] && [[ "$old" != "$base" ]]; then
-                    gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
-                  fi
-                done
-              fi
-            done
-            gh release upload v.1.0 apks/*.apk --clobber --repo "${{ github.repository }}"
+          if [ -z "$(ls -A apks/*.apk 2>/dev/null)" ]; then
+            echo "ОШИБКА: Ни один APK не скачался!"
+            exit 1
           fi
+
+          # Создаём релиз v.1.0, если его ещё нет
+          if ! gh release view v.1.0 --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Создаём релиз v.1.0..."
+            gh release create v.1.0 --title "Auto Updated APKs" --notes "Автоматическое обновление APK" --repo "${{ github.repository }}"
+          fi
+
+          # Удаляем старые версии файлов перед загрузкой новых
+          EXISTING=$(gh release view v.1.0 --repo "${{ github.repository }}" --json assets -q '.assets[].name' 2>/dev/null || true)
+          for new_file in apks/*.apk; do
+            base=$(basename "$new_file")
+            [ "$base" = "YLAMPA.apk" ] && continue
+            [ "$base" = "Seena.apk" ] && continue
+
+            prefix=$(echo "$base" | sed -E 's/([_-][vV]?[0-9]+.*|\.apk$)//i')
+            [[ "$base" == TorrServe_MatriX* ]] && prefix="TorrServe_"
+
+            if [ -n "$prefix" ] && [ ${#prefix} -ge 4 ]; then
+              for old in $EXISTING; do
+                if [[ "${old,,}" == "${prefix,,}"* ]] && [[ "$old" != "$base" ]]; then
+                  echo "Удаляем старый ассет: $old"
+                  gh release delete-asset v.1.0 "$old" --yes --repo "${{ github.repository }}" || true
+                fi
+              done
+            fi
+          done
+
+          echo "=== Загружаем новые APK в v.1.0 ==="
+          gh release upload v.1.0 apks/*.apk --clobber --repo "${{ github.repository }}"
+
